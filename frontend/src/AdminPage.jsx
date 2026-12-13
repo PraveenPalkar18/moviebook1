@@ -477,7 +477,7 @@ function BookingsTable({ bookings }) {
   return (
     <section className="mt-4">
       <h2 className="h4 fw-bold mb-1">Customer bookings</h2>
-      <p className="text-secondary">All confirmed reservations and seat details.</p>
+      <p className="text-secondary">All customer reservations, including cancelled bookings.</p>
       {!bookings.length ? <p className="text-secondary mt-4">No bookings have been made.</p> : (
         <div className="table-responsive admin-table-wrap mt-4">
           <table className="table align-middle mb-0">
