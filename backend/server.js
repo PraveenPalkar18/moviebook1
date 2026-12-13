@@ -94,10 +94,11 @@ app.post("/api/bookings", (req, res) => {
   const show = db.prepare("SELECT id, ticket_price FROM shows WHERE id = ?").get(showId);
   if (!show) return res.status(404).json({ error: "Show not found." });
 
-  const totalAmount = Number((show.ticket_price * normalizedSeats.length).toFixed(2));
+  const sortedSeats = [...normalizedSeats].sort((a, b) => a - b);
+  const totalAmount = Number((show.ticket_price * sortedSeats.length).toFixed(2));
   const insertBooking = db.prepare(`
-    INSERT INTO bookings (show_id, customer_name, customer_email, total_amount)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO bookings (show_id, customer_name, customer_email, total_amount, seat_numbers)
+    VALUES (?, ?, ?, ?, ?)
   `);
   const insertSeat = db.prepare(`
     INSERT INTO booked_seats (booking_id, show_id, seat_number) VALUES (?, ?, ?)
@@ -105,14 +106,21 @@ app.post("/api/bookings", (req, res) => {
 
   try {
     const createBooking = db.transaction(() => {
-      const { lastInsertRowid: bookingId } = insertBooking.run(showId, name, email, totalAmount);
+      const { lastInsertRowid: bookingId } = insertBooking.run(
+        showId,
+        name,
+        email,
+        totalAmount,
+        sortedSeats.join(","),
+      );
       normalizedSeats.forEach((seat) => insertSeat.run(bookingId, showId, seat));
       return Number(bookingId);
     });
 
     const bookingId = createBooking();
     const booking = db.prepare(`
-      SELECT b.id, b.show_id, b.customer_name, b.customer_email, b.total_amount, b.created_at,
+      SELECT b.id, b.show_id, b.customer_name, b.customer_email, b.total_amount,
+             b.status, b.created_at,
              s.show_time, s.ticket_price, m.title AS movie_title
       FROM bookings b
       JOIN shows s ON s.id = b.show_id
@@ -120,7 +128,7 @@ app.post("/api/bookings", (req, res) => {
       WHERE b.id = ?
     `).get(bookingId);
 
-    res.status(201).json({ ...booking, seats: normalizedSeats.sort((a, b) => a - b) });
+    res.status(201).json({ ...booking, seats: sortedSeats });
   } catch (error) {
     if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
       return res.status(409).json({ error: "One or more selected seats have just been booked. Please choose again." });
@@ -137,21 +145,73 @@ app.get("/api/bookings", (req, res) => {
   }
 
   const bookings = db.prepare(`
-    SELECT b.id, b.total_amount, b.created_at, s.show_time, m.title AS movie_title,
-           GROUP_CONCAT(bs.seat_number, ',') AS seats
+    SELECT b.id, b.show_id, b.total_amount, b.status, b.created_at, b.cancelled_at,
+           s.show_time, m.title AS movie_title,
+           COALESCE(NULLIF(GROUP_CONCAT(bs.seat_number, ','), ''), b.seat_numbers) AS seats
     FROM bookings b
     JOIN shows s ON s.id = b.show_id
     JOIN movies m ON m.id = s.movie_id
-    JOIN booked_seats bs ON bs.booking_id = b.id
+    LEFT JOIN booked_seats bs ON bs.booking_id = b.id
     WHERE b.customer_email = ?
     GROUP BY b.id
     ORDER BY b.created_at DESC
   `).all(email).map((booking) => ({
     ...booking,
-    seats: booking.seats.split(",").map(Number).sort((a, b) => a - b),
+    seats: booking.seats ? booking.seats.split(",").map(Number).sort((a, b) => a - b) : [],
   }));
 
   res.json(bookings);
+});
+
+app.post("/api/bookings/:id/cancel", (req, res) => {
+  const bookingId = parseId(req.params.id);
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!bookingId) return res.status(400).json({ error: "Booking ID must be a positive integer." });
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: "Enter the email address used for this booking." });
+  }
+
+  const cancelBooking = db.transaction(() => {
+    const booking = db.prepare(`
+      SELECT b.id, b.customer_email, b.status, b.seat_numbers, s.show_time
+      FROM bookings b JOIN shows s ON s.id = b.show_id
+      WHERE b.id = ?
+    `).get(bookingId);
+
+    if (!booking || booking.customer_email !== email) {
+      return { statusCode: 404, error: "Booking not found for this email address." };
+    }
+    if (booking.status === "CANCELLED") {
+      return { statusCode: 409, error: "This booking has already been cancelled." };
+    }
+
+    const showStart = Date.parse(booking.show_time);
+    if (!Number.isFinite(showStart) || showStart <= Date.now()) {
+      return { statusCode: 409, error: "Bookings cannot be cancelled after the show has started." };
+    }
+
+    const activeSeats = db.prepare(`
+      SELECT seat_number FROM booked_seats WHERE booking_id = ? ORDER BY seat_number
+    `).all(bookingId).map((row) => row.seat_number);
+    const seats = activeSeats.length
+      ? activeSeats
+      : (booking.seat_numbers ? booking.seat_numbers.split(",").map(Number) : []);
+    const cancelledAt = new Date().toISOString();
+    const update = db.prepare(`
+      UPDATE bookings SET status = 'CANCELLED', seat_numbers = ?, cancelled_at = ?
+      WHERE id = ? AND status = 'CONFIRMED'
+    `).run(seats.join(","), cancelledAt, bookingId);
+    if (!update.changes) {
+      return { statusCode: 409, error: "This booking has already been cancelled." };
+    }
+    db.prepare("DELETE FROM booked_seats WHERE booking_id = ?").run(bookingId);
+
+    return { statusCode: 200, booking: { id: bookingId, status: "CANCELLED", seats, cancelled_at: cancelledAt } };
+  });
+
+  const result = cancelBooking();
+  if (result.error) return res.status(result.statusCode).json({ error: result.error });
+  res.json(result.booking);
 });
 
 function safeEqual(first, second) {
@@ -277,7 +337,9 @@ app.get("/api/admin/dashboard", (req, res) => {
       (SELECT COUNT(*) FROM movies) AS total_movies,
       (SELECT COUNT(*) FROM shows) AS total_shows,
       (SELECT COUNT(*) FROM bookings) AS total_bookings,
-      (SELECT COALESCE(SUM(total_amount), 0) FROM bookings) AS total_revenue,
+      (SELECT COUNT(*) FROM bookings WHERE status = 'CONFIRMED') AS confirmed_bookings,
+      (SELECT COUNT(*) FROM bookings WHERE status = 'CANCELLED') AS cancelled_bookings,
+      (SELECT COALESCE(SUM(total_amount), 0) FROM bookings WHERE status = 'CONFIRMED') AS total_revenue,
       (SELECT COUNT(*) FROM booked_seats) AS booked_seats,
       (SELECT COUNT(*) FROM shows) * 40 - (SELECT COUNT(*) FROM booked_seats) AS available_seats
   `).get();
@@ -400,18 +462,18 @@ app.delete("/api/admin/shows/:id", (req, res) => {
 
 app.get("/api/admin/bookings", (req, res) => {
   const bookings = db.prepare(`
-    SELECT b.id, b.customer_name, b.customer_email, b.total_amount, b.created_at,
-           s.show_time, m.title AS movie_title,
-           GROUP_CONCAT(bs.seat_number, ',') AS seats
+    SELECT b.id, b.customer_name, b.customer_email, b.total_amount, b.status,
+           b.cancelled_at, b.created_at, s.show_time, m.title AS movie_title,
+           COALESCE(NULLIF(GROUP_CONCAT(bs.seat_number, ','), ''), b.seat_numbers) AS seats
     FROM bookings b
     JOIN shows s ON s.id = b.show_id
     JOIN movies m ON m.id = s.movie_id
-    JOIN booked_seats bs ON bs.booking_id = b.id
+    LEFT JOIN booked_seats bs ON bs.booking_id = b.id
     GROUP BY b.id
     ORDER BY b.created_at DESC
   `).all().map((booking) => ({
     ...booking,
-    seats: booking.seats.split(",").map(Number).sort((a, b) => a - b),
+    seats: booking.seats ? booking.seats.split(",").map(Number).sort((a, b) => a - b) : [],
   }));
   res.json(bookings);
 });

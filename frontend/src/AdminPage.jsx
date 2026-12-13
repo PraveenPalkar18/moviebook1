@@ -386,6 +386,8 @@ function Overview({ dashboard }) {
     { label: "Movies", value: dashboard.total_movies },
     { label: "Shows", value: dashboard.total_shows },
     { label: "Bookings", value: dashboard.total_bookings },
+    { label: "Confirmed bookings", value: dashboard.confirmed_bookings },
+    { label: "Cancelled bookings", value: dashboard.cancelled_bookings },
     { label: "Booking revenue", value: formatCurrency(dashboard.total_revenue) },
     { label: "Seats booked", value: dashboard.booked_seats },
     { label: "Seats available", value: dashboard.available_seats },
@@ -479,13 +481,17 @@ function BookingsTable({ bookings }) {
       {!bookings.length ? <p className="text-secondary mt-4">No bookings have been made.</p> : (
         <div className="table-responsive admin-table-wrap mt-4">
           <table className="table align-middle mb-0">
-            <thead><tr><th>Customer</th><th>Movie</th><th>Show time</th><th>Seats</th><th>Total</th></tr></thead>
+            <thead><tr><th>Customer</th><th>Movie</th><th>Show time</th><th>Seats</th><th>Status</th><th>Total</th></tr></thead>
             <tbody>
               {bookings.map((booking) => (
                 <tr key={booking.id}>
                   <td><strong>{booking.customer_name}</strong><small className="d-block text-secondary">{booking.customer_email}</small></td>
                   <td>{booking.movie_title}</td><td>{displayDate(booking.show_time)}</td>
-                  <td>{booking.seats.join(", ")}</td><td>{formatCurrency(booking.total_amount)}</td>
+                  <td>{booking.seats.length ? booking.seats.join(", ") : "None"}
+                    {booking.cancelled_at && <small className="d-block text-secondary">Cancelled {displayDate(booking.cancelled_at)}</small>}
+                  </td>
+                  <td><span className={`booking-status ${booking.status === "CANCELLED" ? "cancelled" : "confirmed"}`}>{booking.status === "CANCELLED" ? "Cancelled" : "Confirmed"}</span></td>
+                  <td>{formatCurrency(booking.total_amount)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { getBookings, getMovie, getMovies, getSeats, getShows, createBooking } from "./api";
+import { cancelBooking, getBookings, getMovie, getMovies, getSeats, getShows, createBooking } from "./api";
 import AdminPage from "./AdminPage.jsx";
 
 function useLoad(loader, dependencies) {
@@ -250,6 +250,10 @@ function ConfirmationPage() {
 function BookingsPage() {
   const [email, setEmail] = useState("");
   const [searchState, setSearchState] = useState({ loading: false, error: "", data: null });
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [cancellingId, setCancellingId] = useState(null);
+  const [cancelError, setCancelError] = useState("");
+  const [cancelNotice, setCancelNotice] = useState("");
 
   async function search(event) {
     event.preventDefault();
@@ -257,10 +261,39 @@ function BookingsPage() {
     try {
       const data = await getBookings(email);
       setSearchState({ loading: false, error: "", data });
+      setStatusFilter("ALL");
+      setCancelError("");
+      setCancelNotice("");
     } catch (error) {
       setSearchState({ loading: false, error: error.message, data: null });
     }
   }
+
+  async function cancelCustomerBooking(booking) {
+    if (!window.confirm(`Cancel booking #${booking.id} for ${booking.movie_title}? Its seats will be released.`)) return;
+    setCancellingId(booking.id);
+    setCancelError("");
+    setCancelNotice("");
+    try {
+      const result = await cancelBooking(booking.id, email);
+      setSearchState((current) => ({
+        ...current,
+        data: (current.data || []).map((item) => item.id === booking.id
+          ? { ...item, status: result.status, seats: result.seats, cancelled_at: result.cancelled_at }
+          : item),
+      }));
+      setStatusFilter("ALL");
+      setCancelNotice(`Booking #${booking.id} was cancelled and its seats are available again.`);
+    } catch (error) {
+      setCancelError(error.message);
+    } finally {
+      setCancellingId(null);
+    }
+  }
+
+  const visibleBookings = searchState.data?.filter((booking) =>
+    statusFilter === "ALL" || booking.status === statusFilter
+  ) || [];
 
   return (
     <main className="container py-5 history-page">
@@ -276,20 +309,54 @@ function BookingsPage() {
       </form>
       {searchState.loading && <Status loading />}
       {searchState.error && <Status error={searchState.error} />}
+      {cancelError && <div className="alert alert-danger mt-4" role="alert">{cancelError}</div>}
+      {cancelNotice && <div className="alert alert-success mt-4" role="status">{cancelNotice}</div>}
       {searchState.data && (searchState.data.length ? (
-        <div className="booking-list mt-4">
-          {searchState.data.map((booking) => (
-            <article className="booking-history-card" key={booking.id}>
-              <div>
-                <p className="eyebrow mb-1">BOOKING #{booking.id}</p>
-                <h2 className="h5 fw-bold mb-1">{booking.movie_title}</h2>
-                <p className="text-secondary small mb-1">{formatDate(booking.show_time)} · {formatTime(booking.show_time)}</p>
-                <p className="small mb-0">Seats: {booking.seats.join(", ")}</p>
-              </div>
-              <strong>${Number(booking.total_amount).toFixed(2)}</strong>
-            </article>
-          ))}
-        </div>
+        <>
+          <div className="booking-history-toolbar mt-4">
+            <p className="small text-secondary mb-0">{searchState.data.length} booking{searchState.data.length === 1 ? "" : "s"} found</p>
+            <div>
+              <label className="form-label mb-1" htmlFor="booking-status-filter">Filter by status</label>
+              <select id="booking-status-filter" className="form-select form-select-sm" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                <option value="ALL">All bookings</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          {visibleBookings.length ? (
+            <div className="booking-list mt-3">
+              {visibleBookings.map((booking) => {
+                const canCancel = booking.status === "CONFIRMED" && new Date(booking.show_time).getTime() > Date.now();
+                return (
+                  <article className="booking-history-card" key={booking.id}>
+                    <div className="booking-history-info">
+                      <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <p className="eyebrow mb-0">BOOKING #{booking.id}</p>
+                        <span className={`booking-status ${booking.status === "CANCELLED" ? "cancelled" : "confirmed"}`}>
+                          {booking.status === "CANCELLED" ? "Cancelled" : "Confirmed"}
+                        </span>
+                      </div>
+                      <h2 className="h5 fw-bold mb-1">{booking.movie_title}</h2>
+                      <p className="text-secondary small mb-1">{formatDate(booking.show_time)} · {formatTime(booking.show_time)}</p>
+                      <p className="small mb-1">Seats: {booking.seats.length ? booking.seats.join(", ") : "None"}</p>
+                      {booking.cancelled_at && <p className="booking-cancelled-at small mb-0">Cancelled {formatDateTime(booking.cancelled_at)}</p>}
+                    </div>
+                    <div className="booking-history-actions">
+                      <strong>${Number(booking.total_amount).toFixed(2)}</strong>
+                      {canCancel && (
+                        <button className="btn btn-sm btn-outline-danger" type="button" disabled={cancellingId === booking.id} onClick={() => cancelCustomerBooking(booking)}>
+                          {cancellingId === booking.id ? "Cancelling…" : "Cancel booking"}
+                        </button>
+                      )}
+                      {booking.status === "CONFIRMED" && !canCancel && <span className="booking-closed-note">Cancellation closed</span>}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : <div className="alert alert-light border mt-3">No {statusFilter.toLowerCase()} bookings found.</div>}
+        </>
       ) : <div className="alert alert-light border mt-4">No bookings found for that email address.</div>)}
     </main>
   );
@@ -301,6 +368,16 @@ function formatDate(value) {
 
 function formatTime(value) {
   return new Date(value).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function formatDateTime(value) {
+  return new Date(value).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export default function App() {
