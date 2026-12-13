@@ -32,7 +32,7 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal (normally `http://localhost:5173`). The frontend uses `http://localhost:3001/api` by default. To use a different backend URL, define `VITE_API_URL` in a `frontend/.env` file.
+Open the Vite URL shown in the terminal (normally `http://localhost:5173`). The home page supports title search, genre filtering and alphabetical sorting, and uses a local placeholder if a movie poster cannot load. The frontend uses `http://localhost:3001/api` by default. To use a different backend URL, define `VITE_API_URL` in a `frontend/.env` file.
 
 ## Admin access
 
@@ -40,10 +40,11 @@ Set the environment variables in the backend terminal before starting the server
 
 ## Booking flow
 
-1. Choose a movie and show.
-2. Select one or more available seats and enter a name and email.
-3. Confirm the reservation. The backend calculates the total and saves the booking in a SQLite transaction.
-4. Visit **My bookings** and search with the same email address.
+1. Search movies by title, filter by genre, and sort the results by name.
+2. Choose a movie and show.
+3. Select one or more available seats and enter a name and email.
+4. Confirm the reservation. The backend calculates the total and saves the booking in a SQLite transaction.
+5. Visit **My bookings** and search with the same email address.
 
 Seat numbers 1-40 are unique per show. Concurrent attempts to reserve the same seat are protected by a SQLite unique constraint; the losing request receives an HTTP 409 response.
 

@@ -40,6 +40,25 @@ function Status({ loading, error }) {
 
 function HomePage() {
   const { loading, error, data: movies } = useLoad(getMovies, []);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedGenre, setSelectedGenre] = useState("");
+  const [sortOrder, setSortOrder] = useState("asc");
+  const availableMovies = movies || [];
+  const genres = [...new Set(availableMovies.map((movie) => movie.genre))].sort((a, b) => a.localeCompare(b));
+  const normalizedSearch = searchTerm.trim().toLocaleLowerCase();
+  const filteredMovies = availableMovies
+    .filter((movie) => movie.title.toLocaleLowerCase().includes(normalizedSearch))
+    .filter((movie) => !selectedGenre || movie.genre === selectedGenre)
+    .sort((first, second) => sortOrder === "asc"
+      ? first.title.localeCompare(second.title)
+      : second.title.localeCompare(first.title));
+
+  function clearFilters() {
+    setSearchTerm("");
+    setSelectedGenre("");
+    setSortOrder("asc");
+  }
+
   return (
     <>
       <section className="hero">
@@ -55,24 +74,81 @@ function HomePage() {
         </div>
         <Status loading={loading} error={error} />
         {!loading && !error && (
-          <div className="row g-4 mt-1">
-            {movies.map((movie) => (
-              <div className="col-12 col-sm-6 col-lg-4 col-xl-3" key={movie.id}>
-                <article className="movie-card h-100">
-                  <img className="movie-poster" src={movie.poster_url} alt={`${movie.title} poster`} />
-                  <div className="p-3">
-                    <div className="d-flex justify-content-between align-items-start gap-2">
-                      <h3 className="h5 fw-bold mb-1">{movie.title}</h3>
-                      <span className="badge genre-badge">{movie.genre}</span>
-                    </div>
-                    <p className="small text-secondary mb-2">{movie.duration} min</p>
-                    <p className="movie-description">{movie.description}</p>
-                    <Link className="btn btn-primary w-100 mt-2" to={`/movies/${movie.id}`}>Book now</Link>
-                  </div>
-                </article>
+          <>
+            <div className="movie-search-controls row g-3 mt-2 align-items-end">
+              <div className="col-12 col-md-4 col-lg-5">
+                <label className="form-label" htmlFor="movie-search">Search by movie name</label>
+                <input
+                  id="movie-search"
+                  className="form-control"
+                  type="search"
+                  placeholder="Try a movie title"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                />
               </div>
-            ))}
-          </div>
+              <div className="col-12 col-md-3 col-lg-3">
+                <label className="form-label" htmlFor="movie-genre-filter">Genre</label>
+                <select
+                  id="movie-genre-filter"
+                  className="form-select"
+                  value={selectedGenre}
+                  onChange={(event) => setSelectedGenre(event.target.value)}
+                >
+                  <option value="">All genres</option>
+                  {genres.map((genre) => <option value={genre} key={genre}>{genre}</option>)}
+                </select>
+              </div>
+              <div className="col-12 col-md-3 col-lg-2">
+                <label className="form-label" htmlFor="movie-sort">Sort by</label>
+                <select
+                  id="movie-sort"
+                  className="form-select"
+                  value={sortOrder}
+                  onChange={(event) => setSortOrder(event.target.value)}
+                >
+                  <option value="asc">Name: A to Z</option>
+                  <option value="desc">Name: Z to A</option>
+                </select>
+              </div>
+              <div className="col-12 col-md-2 d-grid">
+                <button className="btn btn-outline-secondary" type="button" onClick={clearFilters} disabled={!searchTerm && !selectedGenre && sortOrder === "asc"}>
+                  Clear filters
+                </button>
+              </div>
+            </div>
+            <p className="movie-result-count mt-3 mb-0" aria-live="polite">
+              Showing {filteredMovies.length} of {availableMovies.length} movies
+            </p>
+            {filteredMovies.length ? (
+              <div className="row g-4 mt-1">
+                {filteredMovies.map((movie) => (
+                  <div className="col-12 col-sm-6 col-lg-4 col-xl-3" key={movie.id}>
+                    <article className="movie-card h-100">
+                      <img className="movie-poster" src={movie.poster_url} alt={`${movie.title} poster`} onError={handlePosterError} />
+                      <div className="p-3">
+                        <div className="d-flex justify-content-between align-items-start gap-2">
+                          <h3 className="h5 fw-bold mb-1">{movie.title}</h3>
+                          <span className="badge genre-badge">{movie.genre}</span>
+                        </div>
+                        <p className="small text-secondary mb-2">{movie.duration} min</p>
+                        <p className="movie-description">{movie.description}</p>
+                        <Link className="btn btn-primary w-100 mt-2" to={`/movies/${movie.id}`}>Book now</Link>
+                      </div>
+                    </article>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="movie-empty-state mt-4" role="status">
+                <h3 className="h5 fw-bold">{availableMovies.length ? "No movies match your filters" : "No movies are available right now"}</h3>
+                <p className="text-secondary mb-3">Try a different title or genre.</p>
+                <button className="btn btn-outline-primary" type="button" onClick={clearFilters} disabled={!availableMovies.length}>
+                  Clear filters
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
     </>
@@ -89,7 +165,7 @@ function MoviePage() {
       <Status loading={movieState.loading} error={movieState.error} />
       {movieState.data && (
         <div className="row g-4 mt-2 align-items-center">
-          <div className="col-md-4"><img className="detail-poster" src={movieState.data.poster_url} alt={`${movieState.data.title} poster`} /></div>
+          <div className="col-md-4"><img className="detail-poster" src={movieState.data.poster_url} alt={`${movieState.data.title} poster`} onError={handlePosterError} /></div>
           <div className="col-md-8">
             <span className="badge genre-badge mb-3">{movieState.data.genre}</span>
             <h1 className="display-6 fw-bold">{movieState.data.title}</h1>
@@ -293,6 +369,13 @@ function BookingsPage() {
       ) : <div className="alert alert-light border mt-4">No bookings found for that email address.</div>)}
     </main>
   );
+}
+
+function handlePosterError(event) {
+  const image = event.currentTarget;
+  if (image.dataset.fallbackApplied === "true") return;
+  image.dataset.fallbackApplied = "true";
+  image.src = "/poster-fallback.svg";
 }
 
 function formatDate(value) {
