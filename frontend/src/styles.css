@@ -57,6 +57,14 @@ a { text-decoration: none; }
 .booking-list { display: grid; max-width: 760px; gap: .8rem; }
 .booking-history-card { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.2rem; border: 1px solid #e7eaf0; border-radius: 12px; background: #fff; }
 .booking-history-card > strong { white-space: nowrap; }
+.booking-history-info { min-width: 0; }
+.booking-history-toolbar { display: flex; max-width: 760px; justify-content: space-between; align-items: end; gap: 1rem; }
+.booking-history-toolbar > div { width: min(100%, 190px); }
+.booking-history-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .65rem; }
+.booking-status { display: inline-flex; align-items: center; padding: .25rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.booking-status.confirmed { background: #dcfce7; color: #166534; }
+.booking-status.cancelled { background: #fee2e2; color: #991b1b; }
+.booking-cancelled-at, .booking-closed-note { color: #64748b; font-size: .8rem; }
 .admin-page { min-height: 65vh; }
 .admin-login-card { max-width: 430px; padding: 2rem; border: 1px solid #e7eaf0; border-radius: 16px; background: #fff; box-shadow: 0 12px 40px #1720330d; }
 .admin-title-row, .admin-section-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
@@ -88,6 +96,8 @@ a { text-decoration: none; }
   .seat-grid { gap: .5rem; }
   .booking-form-wrap, .confirmation-card { padding: 1.25rem; }
   .booking-history-card { align-items: flex-start; }
+  .booking-history-toolbar { align-items: flex-start; flex-direction: column; }
+  .booking-history-actions { align-items: flex-start; }
   .admin-login-card { padding: 1.4rem; }
   .admin-title-row, .admin-section-heading { align-items: flex-start; }
   .admin-section-heading { flex-direction: column; }

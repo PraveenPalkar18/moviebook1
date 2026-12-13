@@ -31,6 +31,9 @@ db.exec(`
     customer_name TEXT NOT NULL,
     customer_email TEXT NOT NULL,
     total_amount REAL NOT NULL CHECK (total_amount >= 0),
+    status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED')),
+    seat_numbers TEXT NOT NULL DEFAULT '',
+    cancelled_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -42,6 +45,17 @@ db.exec(`
     UNIQUE (show_id, seat_number)
   );
 `);
+
+const bookingColumns = db.pragma("table_info(bookings)").map((column) => column.name);
+if (!bookingColumns.includes("status")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED'))");
+}
+if (!bookingColumns.includes("seat_numbers")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN seat_numbers TEXT NOT NULL DEFAULT ''");
+}
+if (!bookingColumns.includes("cancelled_at")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN cancelled_at TEXT");
+}
 
 const movieCount = db.prepare("SELECT COUNT(*) AS count FROM movies").get().count;
 

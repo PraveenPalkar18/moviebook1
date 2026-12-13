@@ -43,9 +43,9 @@ Set the environment variables in the backend terminal before starting the server
 1. Choose a movie and show.
 2. Select one or more available seats and enter a name and email.
 3. Confirm the reservation. The backend calculates the total and saves the booking in a SQLite transaction.
-4. Visit **My bookings** and search with the same email address.
+4. Visit **My bookings** and search with the same email address. Confirmed upcoming bookings can be cancelled there after confirming with the same email address; cancelled bookings remain in the history with their original seats and cancellation time. The MVP has no customer accounts, so the booking email is used to verify cancellation ownership.
 
-Seat numbers 1-40 are unique per show. Concurrent attempts to reserve the same seat are protected by a SQLite unique constraint; the losing request receives an HTTP 409 response.
+Seat numbers 1-40 are unique per show. Concurrent attempts to reserve the same seat are protected by a SQLite unique constraint; the losing request receives an HTTP 409 response. Cancelling a booking transactionally releases its seats; bookings cannot be cancelled more than once or after their show starts.
 
 ## REST endpoints
 
@@ -57,6 +57,7 @@ Seat numbers 1-40 are unique per show. Concurrent attempts to reserve the same s
 | GET | `/api/shows/:id/seats` | Get show details and booked seats |
 | POST | `/api/bookings` | Create a booking |
 | GET | `/api/bookings?email=...` | Search bookings by customer email |
+| POST | `/api/bookings/:id/cancel` | Cancel a confirmed booking (JSON body: `{"email":"alex@example.com"}`) |
 
 ### Admin endpoints
 
@@ -65,7 +66,7 @@ Except for `POST /api/admin/login`, admin endpoints require the bearer token ret
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | POST | `/api/admin/login` | Sign in with the configured admin credentials |
-| GET | `/api/admin/dashboard` | Read totals, revenue and per-show seat availability |
+| GET | `/api/admin/dashboard` | Read totals, confirmed/cancelled bookings, confirmed revenue and per-show seat availability |
 | GET, POST | `/api/admin/movies` | List or add movies |
 | PUT, DELETE | `/api/admin/movies/:id` | Update or delete a movie |
 | GET, POST | `/api/admin/shows` | List or add show timings |
@@ -73,6 +74,8 @@ Except for `POST /api/admin/login`, admin endpoints require the bearer token ret
 | GET | `/api/admin/bookings` | View customer bookings and seats |
 
 Movies and shows with existing bookings cannot be deleted, and booked shows cannot be edited. These safeguards preserve customer booking history.
+
+The database automatically adds booking status, original seat-number history and cancellation timestamp columns to existing SQLite databases. Cancelled bookings remain visible to the customer and admin; revenue statistics count confirmed bookings only.
 
 Booking request example:
 

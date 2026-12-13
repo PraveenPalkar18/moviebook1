@@ -31,6 +31,11 @@ export const createBooking = (booking) =>
   request("/bookings", { method: "POST", body: JSON.stringify(booking) });
 export const getBookings = (email) =>
   request(`/bookings?email=${encodeURIComponent(email)}`);
+export const cancelBooking = (id, email) =>
+  request(`/bookings/${id}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
 
 export const loginAdmin = (credentials) =>
   request("/admin/login", { method: "POST", body: JSON.stringify(credentials) });
